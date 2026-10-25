@@ -6,17 +6,19 @@
   python pipeline.py rerank --in runs/bm25.run --out runs/bm25_ce.run
   python pipeline.py rrf    --in runs/a.run runs/b.run --out runs/fused.run
   python pipeline.py eval   runs/bm25.run runs/bm25_ce.run
+  python pipeline.py compare                     # Compares each previous run
 """
-import argparse, os, yaml
+import argparse, os, yaml, time
 from irpipe.runio import read_run, write_run, read_topics
 from irpipe.corpus import load_backend
 from irpipe import stages
 from irpipe.evaluate import evaluate
+from irpipe import runlog
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["check", "bm25", "rerank", "rrf", "eval"])
+    ap.add_argument("cmd", choices=["check", "bm25", "rerank", "rrf", "eval", "compare"])
     ap.add_argument("files", nargs="*", help="run files (eval only)")
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--in", dest="inp", nargs="+")
@@ -25,13 +27,22 @@ def main():
     a = ap.parse_args()
     cfg = yaml.safe_load(open(a.config))
 
+    t0 = time.time()
+
+    if a.cmd == "compare":
+        runlog.compare(cfg)
+        return
+
     if a.cmd == "check":
         load_backend(cfg).check()
         return
 
     if a.cmd == "eval":
         for f in a.files:
-            print(os.path.basename(f), evaluate(cfg["qrels"], f, cfg.get("eval_doc_level", "auto")))
+            res = evaluate(cfg["qrels"], f, cfg.get("eval_doc_level", "auto"))
+            print(os.path.basename(f), res)
+            runlog.log_eval(f, cfg, res)
+            # print(os.path.basename(f), evaluate(cfg["qrels"], f, cfg.get("eval_doc_level", "auto")))
         return
 
     tag = os.path.splitext(os.path.basename(a.out))[0]
@@ -54,6 +65,7 @@ def main():
     # keep deep runs for intermediate stages; truncate only the final deliverable
     write_run(a.out, run, tag, k=None if a.cmd == "bm25" else out_k)
     print("wrote", a.out)
+    runlog.log_run(a.cmd, cfg, a, run, out_k, time.time() - t0)
 
 
 if __name__ == "__main__":
