@@ -1,0 +1,7 @@
+pyyaml
+tqdm
+requests
+ir_measures
+bm25s              # only for the local toy backend
+sentence-transformers   # only needed for the rerank stage
+# pyserini           # only for the local 84 GB index backend (needs Java 21)

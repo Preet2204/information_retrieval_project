@@ -1,0 +1,255 @@
+\documentclass{beamer}
+\usetheme{Warsaw}
+\usecolortheme{whale}
+
+\title[TREC RAG 2024 Retrieval]{TREC RAG 2024 : Retrieval Task}
+
+\author[]{Preet Siddhapura : 202303001\\  Akshat Shah : 202303015}
+\date{IT550: Information Retrieval}
+\usepackage{tikz}
+\usepackage{booktabs}
+\usepackage{array}
+\usetikzlibrary{arrows.meta, positioning, calc}
+\setbeamertemplate{navigation symbols}{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+  \centering
+\end{frame}
+
+% ---------------------------------------------------------------- INTRO
+\begin{frame}{Introduction}
+  \begin{itemize}
+    \item The retrieval corpus is the \textbf{MS MARCO V2.1 segmented collection}: frequently visited web pages (a subset of ClueWeb22), cut into text segments.
+    \item The objective is to process a list of topics (queries) and output a ranked list of the most relevant text segments for each query (the track asks for 20 relevant segments; a ranked list of up to 100 may be submitted).
+    \item The queries are non-factoid and often require multi-faceted, long-form answers.
+    % \item We only do the \textbf{Retrieval (R)} task. We skip Augmented Generation (AG) and full RAG.
+    % \item No pipeline is prescribed, so we design our own, guided by four TREC 2024 RAG participant papers.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------- DATASET
+\begin{frame}{The Dataset: MS MARCO V2.1 Segmented Corpus}
+  \begin{itemize}
+    \item \textbf{Source documents:} 10,960,555 web pages (title, headings, body). A subset of ClueWeb22, used as the TREC 2024 RAG text collection.
+    \item \textbf{Segmentation:} each page is split into sliding windows of \textbf{10 sentences with 5 sentences of overlap}.
+    \item \textbf{Result:} 113,520,750 segments, so each sentence appears in about two segments.
+    \item \textbf{Retrieval unit} is the segment. Track organizers ask teams to normalize their own segmentation back to these 10-sentence segments, so runs are comparable.
+    % \item \textbf{Distribution:} 59 JSON-lines files (\texttt{msmarco\_v2.1\_doc\_segmented\_00} to \texttt{\_58}), one JSON object per segment.
+    \item \textbf{Scale problem:} segments are long (10 sentences), and 113.5M of them rules out running a heavy neural model over everything.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Segmentation: Sliding Window}
+  \centering
+  \begin{tikzpicture}[
+      sent/.style={rectangle, draw=gray!70, fill=gray!10, minimum width=0.46cm, minimum height=0.55cm, inner sep=0pt, font=\scriptsize},
+      seg/.style={rectangle, draw, thick, rounded corners=2pt, minimum height=0.9cm, inner sep=0pt}
+    ]
+    % 20 sentences in a row
+    \foreach \i in {1,...,20} {
+      \node[sent] (s\i) at ({0.5*\i},0) {\i};
+    }
+    % segments: 1-10, 6-15, 11-20
+    \draw[seg, draw=blue!70, fill=blue!10, fill opacity=0.25] ($(s1.south west)+(0,-0.15)$) rectangle ($(s10.north east)+(0,0.15)$);
+    \draw[seg, draw=orange!80!black, fill=orange!10, fill opacity=0.25] ($(s6.south west)+(0.03,-0.45)$) rectangle ($(s15.north east)+(-0.03,-0.15)$);
+    \draw[seg, draw=green!50!black, fill=green!10, fill opacity=0.25] ($(s11.south west)+(0.06,-0.75)$) rectangle ($(s20.north east)+(-0.06,-0.45)$);
+    \node[font=\scriptsize, blue!70] at (1.5,0.65) {segment \#0};
+    \node[font=\scriptsize, orange!80!black] at (4.2,-1.15) {segment \#1};
+    \node[font=\scriptsize, green!50!black] at (7.8,-1.45) {segment \#2};
+  \end{tikzpicture}
+
+  \vspace{0.3cm}
+  \begin{itemize}
+    \item Sentences $1$--$10$, $6$--$15$, $11$--$20$, \ldots\ Each new segment starts 5 sentences after the previous one.
+    \item Consecutive segments of one page therefore share half their text, so near-duplicate results are common in the ranked list.
+    \item Segment index (\#0, \#1, \#2, \ldots) is stored inside the segment ID.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The Corpus}
+  \scriptsize
+  Fields of one record from the segmented corpus (long text truncated with \ldots):
+  \begin{block}{}
+  \ttfamily\scriptsize
+  \{"docid": "msmarco\_v2.1\_doc\_35\_1554395785\#1\_3478823108",\\
+  \ "url": "https://www.celebsmoney.com/net-worth/charlie-day/",\\
+  \ "title": "Charlie Day Net Worth 2021: Money, Salary, Bio | CelebsMoney",\\
+  \ "headings": "Charlie Day$\backslash$nCharlie Day$\backslash$nAs of 2021, Charlie Day's net worth is \$25 million.$\backslash$nCharlie Day is a\ldots",\\
+  \ "segment": "\ldots 10 consecutive sentences of body text \ldots",\\
+  \ "start\_char": \ldots, "end\_char": \ldots\}
+  \end{block}
+  \normalsize
+  \begin{itemize}
+    \item \texttt{msmarco\_v2.1\_doc\_35\_1554395785} before the \texttt{\#}: ID of the \textbf{original full web page}.
+    % \item \texttt{\#1\_3478823108} after the \texttt{\#}: segment \textbf{index 1} within that page plus a numeric suffix. The \emph{whole} string is the unique segment ID and must be copied exactly in run files.
+    \item qrels use the part before \texttt{\#}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Record Fields}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}p{2.1cm}p{7.9cm}@{}}
+    \toprule
+    \textbf{Field} & \textbf{Meaning}\\
+    \midrule
+    \texttt{docid} & Unique segment ID: page ID, \texttt{\#}, segment index and suffix\\
+    \texttt{url} & Address of the source web page\\
+    \texttt{title} & Page title (can be empty on some pages)\\
+    \texttt{headings} & Section headings of the whole page, newline separated (shared by all segments of the page)\\
+    \texttt{segment} & The 10-sentence text window. This is what we rank.\\
+    \texttt{start\_char}, \texttt{end\_char} & Character offsets locating the segment inside the page text\\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+\end{frame}
+
+% \begin{frame}{Topics (Queries) and Relevance Judgments}
+%   \begin{itemize}
+%     \item \textbf{RAGgy (dev):} 120 complex questions from TREC Deep Learning 2021--2023, with page-level relevance judgments (qrels), no reference answers. Examples: ``cost comparison of funerals in australia'', ``dog age by teeth''.
+%     \item \textbf{Researchy Questions (dev):} about 96,450 multi-faceted questions, 600 of them used as development queries. No qrels. Example: ``how does branding benefit consumers and marketers?''.
+%     \item \textbf{Test topics:} 301 topics were used in the official automatic evaluation, and NIST also released judgments for a smaller manually assessed subset.
+%     \item \textbf{Judgments:} NIST/UMBRELA ``Auto Qrels'' (LLM relevance assessor) post-edited by human annotators.
+%     \item \textbf{For our project:} qrels over the DL topics let us measure nDCG, Recall, and Precision on a dev set before any final run.
+%   \end{itemize}
+% \end{frame}
+
+% ---------------------------------------------------------------- RELATED WORK
+\begin{frame}{Related Work: TREC 2024 RAG Participants}
+  \small
+  Four participant papers on the retrieval side of this track: %(we have read their abstracts and introductions so far):
+  \begin{itemize}
+    \item \textbf{NCSU-LAS:} multi-stage retrieval. A sparse first stage (SPLADE) with query expansion gets high \emph{recall}; a fine-tuned dense model (mxbai embeddings) reranks for \emph{precision}.
+    \item \textbf{SoftBank--Meisei:} compares a BM25 baseline (with cleaned-up topics) against \emph{hierarchical retrieval}, which combines sparse and dense retrieval.
+    \item \textbf{Waterloo (``Monster Ranking''):} builds the best possible ranking regardless of cost, using LLM relevance judgments. Too expensive to deploy, but useful for evaluating cheaper rankers.
+    \item \textbf{Webis:} a first-stage search engine (ChatNoir / Elasticsearch) followed by cascading rerankers.
+  \end{itemize}
+  \textbf{Common pattern:} a cheap first stage for recall, then stronger rerankers for precision.
+\end{frame}
+
+
+% ---------------------------------------------------------------- SPARSE LIMITS
+% ---------------------------------------------------------------- PIPELINE
+
+% ---------------------------------------------------------------- EVALUATION
+\begin{frame}{Evaluation Methods (Building qrels)}
+  \begin{itemize}
+    \item \textbf{The Problem:} the corpus has 113.5 million segments. Even if each system returns only 100 segments per query, annotators cannot read the rest of the corpus to check what was missed.
+    \item \textbf{The Solution: TREC Pooling.} The organizers combine the top-K results of all participating teams into one deduplicated pool.
+    \item \textbf{The Assumption:} a truly relevant segment is likely found by at least one of the many systems submitted.
+    \item \textbf{Judging in TREC RAG 2024:} relevance estimators (UMBRELA, an open reproduction of the Bing relevance assessor) create ``Auto Qrels'', which human annotators then post-edit. A segment that nobody retrieved is typically assumed irrelevant.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Evaluation Methods}
+  \begin{itemize}
+    \item \textbf{nDCG@k:} graded relevance with a discount for lower ranks.
+    \item \textbf{Recall@k:} share of all relevant items that were retrieved.
+    \item \textbf{Precision@k:} share of the top-$k$ results that are relevant (e.g., P@5, P@20).
+    % \item \textbf{MRR / RR:} reciprocal rank of the first relevant result.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Run File Example}
+\small
+Segment IDs are the full IDs from the corpus (shown shortened here for the layout):
+\vspace{0.2cm}
+
+\ttfamily\scriptsize
+2027497\ \ Q0\ \ msmarco\_v2.1\_doc\_35\_1554395785\#1\_3478823108\ \ 1\ \ 15.48\ \ my\_algo\\
+2027497\ \ Q0\ \ msmarco\_v2.1\_doc\_41\_1737607788\#2\_2704005652\ \ 2\ \ 14.92\ \ my\_algo\\
+2027497\ \ Q0\ \ msmarco\_v2.1\_doc\_10\_1516522243\#0\_2538869871\ \ 3\ \ 12.01\ \ my\_algo
+\end{frame}
+
+\begin{frame}{Run File Format}
+To participate in the benchmark, the pipeline must write a strictly formatted 6-column text file with the top 100 segments of every query.
+  \begin{itemize}
+    \item Column 1: The Query ID.
+    \item Column 2: Q0 (a constant string required by the grading script).
+    \item Column 3: The exact Segment ID from the corpus, including the part after \texttt{\#}.
+    \item Column 4: The Rank (1 to 100) for the query.
+    \item Column 5: The relevance score of the final ranker (any scale, higher is better).
+    \item Column 6: The Run ID (a unique tag to identify our system).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{References}
+  \footnotesize
+  \begin{itemize}
+    \item Y.\ Wang, J.\ M.\ Conroy, N.\ Molino, J.\ Yang, M.\ Green. \emph{Laboratory for Analytic Sciences in TREC 2024 Retrieval Augmented Generation Track.}
+    \item A.\ M.\ Kumar et al.\ \emph{SoftBank-Meisei at TREC RAG 2024.}
+    \item C.\ L.\ A.\ Clarke, S.\ Huo, N.\ Arabzadeh. \emph{Monster Ranking} (UWClarke, TREC 2024).
+    \item M.\ Fr\"obe et al.\ \emph{Webis at TREC 2024: Biomedical Generative Retrieval, Retrieval-Augmented Generation, and Tip-of-the-Tongue Tracks.}
+    \item Pradeep et al.\ \emph{Ragnar\"ok: A Reusable RAG Framework and Baselines for TREC 2024 RAG Track.} arXiv:2406.16828 (track overview).
+  \end{itemize}
+  \centering
+  \vspace{0.4cm}
+  {\huge \textbf{Thank You}}
+\end{frame}
+
+% \begin{frame}
+%   \centering
+%   \vspace{1.5cm}
+%   {\Huge \textbf{Thank You}}\\[0.8cm]
+%   {\large Questions?}\\[1cm]
+%   \small Preet Siddhapura : 202303001 \quad Akshat Shah : 202303015\\
+%   IT550: Information Retrieval
+% \end{frame}
+
+% ---------------------------------------------------------------- SPARSE LIMITS
+\begin{frame}{Limits of sparse retrieval (ex. BM25)}
+  \begin{itemize}
+    \item \emph{Illustrative example, built to show vocabulary mismatch (not an actual corpus record).}
+    \item Query: ``How often should I take my toddler to the restroom?''
+    \item Relevant text: ``\ldots take your child to the potty about 3 times a day\ldots''
+    \item The failure: BM25 gives no credit for the key concepts. ``Toddler'' does not match ``child'', and ``restroom'' does not match ``potty''. In the sparse vector space these words sit on different axes.
+    \item Learned sparse (SPLADE) expands each token into related terms, and dense encoders place both texts close together. This motivates the learned sparse and dense methods used by participants such as LAS.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------- PIPELINE
+\begin{frame}{Example of an End-to-End Retrieval Pipeline}
+\textbf{The Challenge:} Searching 113.5 million segments directly with a heavy neural network is computationally impossible. \\
+\vspace{0.3cm}
+\textbf{The Solution:} A ``funnel'' approach: cast a wide, fast net, then read the small candidate pool deeply.
+\end{frame}
+
+\begin{frame}{Example of an End-to-End Retrieval Pipeline}
+    \vspace{0.3cm}
+    \begin{center}
+    \resizebox{\textwidth}{!}{
+    \begin{tikzpicture}[
+        node distance=1.5cm and 2.5cm,
+        block/.style={rectangle, draw=blue!70, fill=blue!5, thick, minimum width=3.5cm, minimum height=1.2cm, align=center, rounded corners},
+        io/.style={rectangle, draw=gray!70, fill=gray!10, thick, minimum width=3cm, minimum height=1cm, align=center, rounded corners, dashed},
+        output/.style={rectangle, draw=green!70, fill=green!5, thick, minimum width=3cm, minimum height=1cm, align=center, rounded corners},
+        arrow/.style={-{Stealth[scale=1.2]}, thick, draw=darkgray},
+        annotation/.style={font=\small\itshape, color=gray, align=center}
+    ]
+        \node (input) [io] {Input:\\User Query\\(a topic)};
+        \node (step1) [block, right=of input] {Step 1 (optional):\\Query Rewriting\\(LLM)};
+        \node (step2) [block, right=of step1] {Step 2: L1 Retrieval\\(BM25 / SPLADE / dense)};
+        \node (corpus) [io, above=0.5cm of step2] {MS MARCO V2.1\\113.5M Segments};
+        \node (step3) [block, below=1.5cm of step2] {Step 3: L2 Reranking\\(Cross-Encoder / RankZephyr)};
+        \node (final) [output, left=of step3] {Output:\\Top-100 Runfile\\(TREC 6-Column Format)};
+
+        \draw [arrow] (input) -- (step1);
+        \draw [arrow] (step1) -- (step2) node[midway, above, annotation] {Rewritten\\Query};
+        \draw [arrow, dashed] (corpus) -- (step2);
+        \draw [arrow] (step2) -- (step3) node[midway, right, annotation] {Top 100--1000\\Candidate Segments};
+        \draw [arrow] (step3) -- (final) node[midway, above, annotation] {Scored \&\\Truncated};
+    \end{tikzpicture}
+    }
+    \end{center}
+     \begin{itemize}
+        \item \textbf{High-Recall Phase (L1):} cuts 113.5M segments down to a small candidate pool per query.
+        \item \textbf{High-Precision Phase (L2):} deeper reranking over the candidate set to produce the final 100 entries.
+        \item Exact components are still open; we will compare options on the dev topics.
+    \end{itemize}
+\end{frame}
+
+
+\end{document}

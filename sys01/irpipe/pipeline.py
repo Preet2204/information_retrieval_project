@@ -1,0 +1,60 @@
+#!/usr/bin/env python
+"""Modular IR pipeline. Every command reads run file(s) and writes a run file.
+
+  python pipeline.py check                       # one-shot REST health check
+  python pipeline.py bm25   --out runs/bm25.run
+  python pipeline.py rerank --in runs/bm25.run --out runs/bm25_ce.run
+  python pipeline.py rrf    --in runs/a.run runs/b.run --out runs/fused.run
+  python pipeline.py eval   runs/bm25.run runs/bm25_ce.run
+"""
+import argparse, os, yaml
+from irpipe.runio import read_run, write_run, read_topics
+from irpipe.corpus import load_backend
+from irpipe import stages
+from irpipe.evaluate import evaluate
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["check", "bm25", "rerank", "rrf", "eval"])
+    ap.add_argument("files", nargs="*", help="run files (eval only)")
+    ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--in", dest="inp", nargs="+")
+    ap.add_argument("--out")
+    ap.add_argument("--depth", type=int, help="rerank depth override")
+    a = ap.parse_args()
+    cfg = yaml.safe_load(open(a.config))
+
+    if a.cmd == "check":
+        load_backend(cfg).check()
+        return
+
+    if a.cmd == "eval":
+        for f in a.files:
+            print(os.path.basename(f), evaluate(cfg["qrels"], f, cfg.get("eval_doc_level", "auto")))
+        return
+
+    tag = os.path.splitext(os.path.basename(a.out))[0]
+    out_k = cfg.get("output_depth", 100)
+
+    if a.cmd == "rrf":
+        run = stages.rrf([read_run(f) for f in a.inp], **cfg.get("rrf", {}))
+    else:
+        topics = read_topics(cfg["topics"])
+        backend = load_backend(cfg)
+        if a.cmd == "bm25":
+            run = stages.bm25(topics, backend, **cfg.get("bm25_stage", {}))
+        else:
+            kw = dict(cfg.get("rerank", {}))
+            if a.depth:
+                kw["depth"] = a.depth
+            run = stages.rerank_ce(topics, read_run(a.inp[0]), backend, **kw)
+
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+    # keep deep runs for intermediate stages; truncate only the final deliverable
+    write_run(a.out, run, tag, k=None if a.cmd == "bm25" else out_k)
+    print("wrote", a.out)
+
+
+if __name__ == "__main__":
+    main()

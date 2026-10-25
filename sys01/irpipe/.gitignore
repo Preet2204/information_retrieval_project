@@ -1,0 +1,5 @@
+.env.local
+.curlrc.pyserini-rest
+cache/
+tmp/
+__pycache__/

@@ -1,0 +1,30 @@
+# Run from  project/sys01/irpipe  (paths below are relative to that folder).
+topics: ../../corpus/topics.rag24.test.txt                # qid<TAB>query
+qrels:  ../../corpus/2024-retrieval-conditions-qrels.txt  # TREC qrels: qid 0 docid rel
+eval_doc_level: auto             # auto | true | false  (auto: collapse segments only if qrels are doc-level)
+output_depth: 100                # run length written by rerank/rrf (R task: top 100)
+
+corpus:
+  # --- Pyserini REST API (default): no local index needed ---
+  backend: rest
+  base_url: https://api.castorini.uwaterloo.ca   # service location may change; see the TREC-RAG skills repo
+  index: msmarco-v2.1-doc-segmented
+  cache: cache/texts.jsonl       # segment texts saved by the bm25 stage, reused by rerank
+  workers: 4                     # keep modest (service asks for ~a dozen at most); 1 request in flight per worker
+  # token: put it in .env.local as PYSERINI_API_TOKEN=... (or .curlrc.pyserini-rest); never in this file
+
+  # --- alternatives ---
+  # backend: pyserini            # local Lucene index (84 GB, Java 21)
+  # prebuilt: msmarco-v2.1-doc-segmented
+  # backend: local               # toy plumbing test
+  # jsonl: data/corpus.jsonl
+
+bm25: {k1: 0.9, b: 0.4}          # used by local/pyserini backends (REST index uses its own settings)
+bm25_stage: {k: 1000}             # REST returns full text per hit, so keep this at the depth you rerank
+rerank:
+  model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  depth: 100
+  batch_size: 32
+  max_length: 384
+  device: null                   # null = auto (cuda if present, else cpu)
+rrf: {k: 60, depth: 1000}
