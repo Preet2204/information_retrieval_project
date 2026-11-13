@@ -18,7 +18,7 @@ from irpipe import runlog
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["check", "bm25", "rerank", "rrf", "eval", "compare"])
+    ap.add_argument("cmd", choices=["check", "bm25", "rerank", "rrf", "eval", "compare","dense"])
     ap.add_argument("files", nargs="*", help="run files (eval only)")
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--in", dest="inp", nargs="+")
@@ -55,6 +55,12 @@ def main():
         backend = load_backend(cfg)
         if a.cmd == "bm25":
             run = stages.bm25(topics, backend, **cfg.get("bm25_stage", {}))
+        elif a.cmd == "dense":
+            kw = dict(cfg.get("dense_stage", {}))
+            if a.depth:
+                kw["depth"] = a.depth
+            # Notice it uses read_run(a.inp[0]) to pull in your BM25 file as the starting point
+            run = stages.rerank_dense(topics, read_run(a.inp[0]), backend, **kw)
         else:
             kw = dict(cfg.get("rerank", {}))
             if a.depth:
