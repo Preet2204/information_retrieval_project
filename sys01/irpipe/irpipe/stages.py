@@ -84,19 +84,20 @@ def rerank_dense(topics, run, backend, model_name="sentence-transformers/sentenc
         if not doc_ids:
             new_run[topic_id] = []
             continue
-            
-        # 2. Fetch the document text
+
+        # 2. Fetch the document text using the backend interface
+        if hasattr(backend, "prefetch"):
+            try:
+                backend.prefetch(doc_ids)
+            except Exception:
+                pass
+
         documents = []
         for did in doc_ids:
             try:
-                raw_doc = backend[did]
-                if isinstance(raw_doc, dict):
-                    text = raw_doc.get("contents", "") or raw_doc.get("text", "")
-                else:
-                    text = str(raw_doc)
-                documents.append(text)
+                documents.append(backend.text(did))
             except Exception:
-                documents.append("") 
+                documents.append("")
         
         # 3. Generate Embeddings
         query_embedding = model.encode(query_text, convert_to_tensor=True)
@@ -119,7 +120,8 @@ def rerank_dense(topics, run, backend, model_name="sentence-transformers/sentenc
             # alpha=1.0 is pure dense, alpha=0.0 is pure BM25, alpha=0.5 is equal weight
             hybrid_score = ((1.0 - alpha) * norm_bm25) + (alpha * norm_dense)
             hit_list.append((doc_id, hybrid_score))
-            
+
+        hit_list.sort(key=lambda x: x[1], reverse=True)
         new_run[topic_id] = hit_list
             
     return new_run
@@ -154,19 +156,20 @@ def rerank_mxbai(topics, run, backend, model_name="mixedbread-ai/mxbai-embed-lar
         if not doc_ids:
             new_run[topic_id] = []
             continue
-            
-        # 2. Fetch the document text
+
+        # 2. Fetch the document text using the backend interface
+        if hasattr(backend, "prefetch"):
+            try:
+                backend.prefetch(doc_ids)
+            except Exception:
+                pass
+
         documents = []
         for did in doc_ids:
             try:
-                raw_doc = backend[did]
-                if isinstance(raw_doc, dict):
-                    text = raw_doc.get("contents", "") or raw_doc.get("text", "")
-                else:
-                    text = str(raw_doc)
-                documents.append(text)
+                documents.append(backend.text(did))
             except Exception:
-                documents.append("") 
+                documents.append("")
         
         # 3. Generate Vectors (1024-dimensional for MXBAI)
         query_embedding = model.encode(query_text, convert_to_tensor=True)
@@ -180,7 +183,8 @@ def rerank_mxbai(topics, run, backend, model_name="mixedbread-ai/mxbai-embed-lar
         for idx, doc_id in enumerate(doc_ids):
             score = float(cosine_scores[idx])
             hit_list.append((doc_id, score))
-            
+
+        hit_list.sort(key=lambda x: x[1], reverse=True)
         new_run[topic_id] = hit_list
             
     return new_run

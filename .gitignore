@@ -1,1 +1,7 @@
 trec_env/
+
+# Model weights, archives, and Windows metadata
+models/
+*.safetensors
+*.zip
+*:Zone.Identifier
