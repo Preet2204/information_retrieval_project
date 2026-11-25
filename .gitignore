@@ -1,3 +1,4 @@
+.ipynb_checkpoints
 trec_env/
 
 # Model weights, archives, and Windows metadata
@@ -5,3 +6,6 @@ models/
 *.safetensors
 *.zip
 *:Zone.Identifier
+
+# BM25 retrieved 1000 docs
+bm25_1000_docs.json
