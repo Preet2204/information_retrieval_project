@@ -31,7 +31,9 @@ rrf: {k: 60, depth: 1000}
 dense_stage:
   model_name: "models/t5-msmarco-finetuned"
   depth: 1000
-  alpha: 0.5
+  alpha: 1.0
+  docs_file: "bm25_1000_docs.json"
 mxbai_stage:
   model_name: "mixedbread-ai/mxbai-embed-large-v1"
   depth: 1000
+  docs_file: "bm25_1000_docs.json"

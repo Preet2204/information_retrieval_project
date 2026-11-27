@@ -1,12 +1,12 @@
 {
   "type": "run",
-  "id": "daf58809",
-  "time": "2026-11-16T04:40:55+00:00",
+  "id": "83eb1950",
+  "time": "2026-11-27T13:56:03+00:00",
   "cmd": "dense",
-  "argv": "pipeline.py dense --in runs/bm25_1000.run --out runs/t5_base_rerank.run",
+  "argv": "pipeline.py dense --in runs/bm25_1000.run --out runs/t5_base_pure_fixed.run",
   "config_file": "/home/bunny/repos/information_retrieval_project/sys01/irpipe/config.yaml",
-  "out": "/home/bunny/repos/information_retrieval_project/sys01/irpipe/runs/t5_base_rerank.run",
-  "sha1": "96e8ab776e32",
+  "out": "/home/bunny/repos/information_retrieval_project/sys01/irpipe/runs/t5_base_pure_fixed.run",
+  "sha1": "263b37ed9ac4",
   "inputs": [
     "/home/bunny/repos/information_retrieval_project/sys01/irpipe/runs/bm25_1000.run"
   ],
@@ -46,30 +46,33 @@
       "depth": 1000
     },
     "dense_stage": {
-      "model_name": "sentence-transformers/sentence-t5-base",
-      "depth": 1000
+      "model_name": "models/t5-msmarco-finetuned",
+      "depth": 1000,
+      "alpha": 0.5,
+      "docs_file": "bm25_1000_docs.json"
     },
     "mxbai_stage": {
       "model_name": "mixedbread-ai/mxbai-embed-large-v1",
-      "depth": 1000
+      "depth": 1000,
+      "docs_file": "bm25_1000_docs.json"
     }
   },
   "n_lines": 30100,
   "params": {},
-  "seconds": 234.5,
+  "seconds": 4070.5,
   "env": {
     "python": "3.10.12",
-    "git": "f8484cf+dirty"
+    "git": "e9d70ad+dirty"
   },
   "eval": {
-    "time": "2026-11-16T04:41:33+00:00",
+    "time": "2026-11-27T14:27:58+00:00",
     "qrels": "../../corpus/2024-retrieval-conditions-qrels.txt",
     "eval_doc_level": "auto",
     "metrics": {
-      "P(rel=2)@20": 0.10561797752808981,
-      "R@100": 0.1648873746161448,
-      "nDCG@10": 0.07669468664952525,
-      "R@1000": 0.1648873746161448
+      "R@100": 0.21930988696313133,
+      "P(rel=2)@20": 0.27696629213483154,
+      "R@1000": 0.21930988696313133,
+      "nDCG@10": 0.358514555138885
     }
   }
 }

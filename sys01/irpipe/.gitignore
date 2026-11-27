@@ -3,4 +3,5 @@
 cache/
 tmp/
 __pycache__/
+bm25_1000_docs.json
 .env.local*
