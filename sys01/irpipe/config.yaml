@@ -35,5 +35,5 @@ dense_stage:
   docs_file: "bm25_1000_docs.json"
 mxbai_stage:
   model_name: "mixedbread-ai/mxbai-embed-large-v1"
-  depth: 1000
+  depth: 100
   docs_file: "bm25_1000_docs.json"
