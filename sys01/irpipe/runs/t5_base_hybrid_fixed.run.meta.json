@@ -1,0 +1,78 @@
+{
+  "type": "run",
+  "id": "874dd8d7",
+  "time": "2026-12-01T05:22:31+00:00",
+  "cmd": "dense",
+  "argv": "pipeline.py dense --in runs/bm25_1000.run --out runs/t5_base_hybrid_fixed.run",
+  "config_file": "/home/bunny/repos/information_retrieval_project/sys01/irpipe/config.yaml",
+  "out": "/home/bunny/repos/information_retrieval_project/sys01/irpipe/runs/t5_base_hybrid_fixed.run",
+  "sha1": "392ba31c45fb",
+  "inputs": [
+    "/home/bunny/repos/information_retrieval_project/sys01/irpipe/runs/bm25_1000.run"
+  ],
+  "parent_ids": [
+    "7e0b90aa"
+  ],
+  "topics": "../../corpus/topics.rag24.test.txt",
+  "n_queries": 301,
+  "config": {
+    "topics": "../../corpus/topics.rag24.test.txt",
+    "qrels": "../../corpus/2024-retrieval-conditions-qrels.txt",
+    "eval_doc_level": "auto",
+    "output_depth": 100,
+    "corpus": {
+      "backend": "rest",
+      "base_url": "https://api.castorini.uwaterloo.ca",
+      "index": "msmarco-v2.1-doc-segmented",
+      "cache": "cache/texts.jsonl",
+      "workers": 4
+    },
+    "bm25": {
+      "k1": 0.9,
+      "b": 0.4
+    },
+    "bm25_stage": {
+      "k": 1000
+    },
+    "rerank": {
+      "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "depth": 1000,
+      "batch_size": 32,
+      "max_length": 384,
+      "device": null
+    },
+    "rrf": {
+      "k": 60,
+      "depth": 1000
+    },
+    "dense_stage": {
+      "model_name": "sentence-transformers/sentence-t5-base",
+      "depth": 1000,
+      "alpha": 0.5,
+      "docs_file": "bm25_1000_docs.json"
+    },
+    "mxbai_stage": {
+      "model_name": "mixedbread-ai/mxbai-embed-large-v1",
+      "depth": 100,
+      "docs_file": "bm25_1000_docs.json"
+    }
+  },
+  "n_lines": 30100,
+  "params": {},
+  "seconds": 3644.6,
+  "env": {
+    "python": "3.10.12",
+    "git": "6247c43+dirty"
+  },
+  "eval": {
+    "time": "2026-12-01T05:22:45+00:00",
+    "qrels": "../../corpus/2024-retrieval-conditions-qrels.txt",
+    "eval_doc_level": "auto",
+    "metrics": {
+      "nDCG@10": 0.3623469686855719,
+      "R@100": 0.21645117159446742,
+      "P(rel=2)@20": 0.2679775280898877,
+      "R@1000": 0.21645117159446742
+    }
+  }
+}

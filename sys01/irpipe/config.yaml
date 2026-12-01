@@ -33,6 +33,9 @@ dense_stage:
   depth: 1000
   alpha: 1.0
   docs_file: "bm25_1000_docs.json"
+  hyde_file: "hyde_answers.json"
+  hyde_alpha: 1.0
+  hyde_adaptive: false
 mxbai_stage:
   model_name: "mixedbread-ai/mxbai-embed-large-v1"
   depth: 100
