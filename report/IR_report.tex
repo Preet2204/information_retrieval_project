@@ -1,0 +1,282 @@
+\documentclass[11pt,a4paper,onecolumn]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs,tabularx}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\reportauthor}{Preet Siddhapura -- 202303001\\Akshat Shah -- 202303015}
+\newcommand{\figureplaceholder}[3][40mm]{%
+  \IfFileExists{#2}{%
+    \includegraphics[width=\linewidth,height=55mm,keepaspectratio]{#2}%
+  }{%
+    \fbox{\parbox[c][#1][c]{0.9\linewidth}{\centering #3}}%
+  }%
+}
+
+\title{\textbf{Hybrid Passage Retrieval for TREC RAG 2024-25}\\[3pt]
+  \large Evaluating HyDE, Rank Fusion, and Qwen3 Reranking}
+\author{\reportauthor\\Information Retrieval Project}
+\date{}
+
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 3pt}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This project evaluates a passage retrieval pipeline for the TREC 2024 RAG Search Track. It starts from the top 1,000 BM25 candidates per query and compares four Qwen3 embedding variants that differ in their use of Hypothetical Document Embeddings (HyDE). A Mixedbread embedding run and an archived fine-tuned T5 run provide additional rankings for reciprocal rank fusion. Qwen3-Reranker-8B scores the top 200 passages from the fused candidate pool. The experiment measures which query representation works best, how much reranking improves early precision, and whether a broader final ensemble improves on fusion using only Qwen runs. The primary metric is nDCG@10.
+\end{abstract}
+
+\section{Task and data}
+
+The retrieval task is to rank passages that provide evidence relevant to a question. The project uses the segmented MS MARCO v2.1 document collection associated with the TREC 2024 RAG Search Track~\cite{nist2024,pradeep2025}. All stages produce rankings for the 301 official test topics. The official retrieval judgments with assessment conditions contain 20,429 query--passage judgments over 89 of those topics. Evaluation uses segment identifiers and the supplied relevance grades.
+
+The archived BM25 run supplies 1,000 unique segment IDs and scores per query. A separate text file, \path{bm25_1000_docs.json}, maps each query ID to its candidate segment IDs and passage text. It covers all 301,000 query--candidate pairs. The pipeline also consumes one pre-generated hypothetical answer per query from \path{hyde_answers.json}. The archive supplies the fine-tuned T5 HyDE run used in candidate fusion and the MiniLM cross-encoder run used in the final ensemble. Each of those archived runs contributes up to 100 candidates per query.
+
+\section{Retrieval pipeline}
+
+\begin{figure}[!htbp]
+  \centering
+  \figureplaceholder{figures/retrieval-pipeline.pdf}{%
+    \textbf{Retrieval pipeline diagram}\\[4pt]
+    BM25 candidates $\rightarrow$ dense ranking $\rightarrow$ RRF pool\\
+    $\rightarrow$ Qwen3 reranking $\rightarrow$ final fusion}
+  \caption{Passage ranking stages and the points at which archived rankings enter fusion.}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{BM25 candidate retrieval}
+
+BM25 ranks passages using lexical term matches, inverse document frequency, and document length normalization~\cite{robertson2009}. In this experiment the archived 1,000-deep BM25 list fixes the set of passages eligible for dense reranking. This gives the embedding variants a common candidate set and makes BM25 a directly comparable baseline.
+
+\subsection{Dense retrieval and HyDE}
+
+Qwen3-Embedding-4B encodes queries with its retrieval prompt and encodes candidate passages and hypothetical answers as passages~\cite{zhang2025}. The pipeline normalizes the resulting vectors and ranks candidates by cosine similarity. The Qwen3 experiments use pure dense ordering, with BM25 scores used to supply the candidates. The Mixedbread run uses \path{mxbai-embed-large-v1} with its retrieval prefix on queries and fixed HyDE mixing~\cite{mixedbread2024}.
+
+HyDE represents the information need through a generated hypothetical answer~\cite{gao2023}. Here the system combines the original query embedding $\mathbf{q}_i$ with the answer embedding $\mathbf{h}_i$ for topic $i$. With both input vectors normalized, the ranking vector is
+\begin{equation}
+  \mathbf{v}_i =
+    \operatorname{normalize}\!\left((1-\alpha_i)\mathbf{q}_i+
+                                   \alpha_i\mathbf{h}_i\right).
+\end{equation}
+The no-HyDE run sets $\alpha_i=0$ and the fixed-HyDE run sets $\alpha_i=0.7$. The two adaptive variants use the query--answer alignment
+\begin{equation}
+  s_i = \mathbf{q}_i^\top\mathbf{h}_i,\qquad
+  z_i = \frac{s_i-\mu_s}{\sigma_s + 10^{-9}},
+\end{equation}
+where $\mu_s$ and $\sigma_s$ are computed over the topics with hypothetical answers. The two weighting rules are
+\begin{align}
+  \alpha_i^{\text{gap}}        &= 0.7 - 0.2\,\tanh(0.75 z_i),\\
+  \alpha_i^{\text{anti-drift}} &= 0.7 + 0.2\,\tanh(0.75 z_i).
+\end{align}
+The gap variant gives more weight to the hypothetical answer when its similarity to the query is lower. The anti-drift variant gives more weight to the hypothetical answer when the two representations agree. The four Qwen3 variants share one cache of candidate embeddings.
+
+\subsection{Reciprocal rank fusion and reranking}
+
+Reciprocal rank fusion (RRF) combines rankings that use different score scales~\cite{cormack2009}. For segment $d$ and query $q$, it sums the contribution from each ranking $r$ containing $d$:
+\begin{equation}
+  \operatorname{RRF}(d,q) =
+   \sum_{r:\, d\in r(q)}
+      \frac{1}{60+\operatorname{rank}_{r}(d,q)}.
+\end{equation}
+The candidate fusion pool combines BM25, the Qwen3 embedding variant with the highest nDCG@10, Mixedbread with fixed HyDE, and the archived T5 HyDE run. It accepts up to 1,000 entries from each input and retains the top 1,000 fused passages per query.
+
+Qwen3-Reranker-8B scores the top 200 passages of that pool. For every query--passage pair, the causal language model supplies final-token logits $\ell_{\mathrm{yes}}$ and $\ell_{\mathrm{no}}$ for the relevance prompt~\cite{zhang2025,qwenreranker}. The ranking score is the probability assigned to \emph{yes} within those two alternatives:
+\begin{equation}
+  p_{\mathrm{yes}} =
+  \operatorname{softmax}\left(\ell_{\mathrm{no}},\ell_{\mathrm{yes}}\right)_{\mathrm{yes}} .
+\end{equation}
+The selected reranker enters two final RRF systems. The ensemble combines that reranker, the candidate fusion pool, and the archived BM25--MiniLM ranking. The Qwen-only system combines the selected reranker and the selected Qwen3 embedding ranking.
+
+\section{Experimental setup}
+
+The experiments run through Slurm using PyTorch 2.8.0 with CUDA 12.8, Transformers 4.57.6, and Sentence Transformers 5.1.2. Qwen3 embeddings use bfloat16 and a 1,024-token maximum. Mixedbread embeddings use float16 and a 512-token maximum. Qwen3-Reranker-8B uses bfloat16, a 512-token maximum, and a batch size of 16.
+
+\paragraph{Evaluation.}
+The primary metric, nDCG@10, measures graded ranking quality near the top of the list. P@20 counts relevance grades of at least 2 as relevant. R@100 and R@1,000 use relevance grades of at least 1. The experiments compute aggregate metrics with \path{ir_measures} on the judged queries. The same judgments are used for variant selection and for reporting benchmark scores.
+
+\paragraph{Reproducibility.}
+The shell driver \path{run_experiments.sh} generates a YAML configuration for each run. The pipeline writes TREC-format rankings, per-run metadata and evaluation records under \path{runs/}. Step 2 selects the Qwen3 embedding run by nDCG@10. In Step 3, a timing sample projected that Qwen3-Reranker-8B would finish within the 15-minute target. The H200 and RTX workers scored disjoint query sets and merged their rankings before evaluation. Step 4 uses the selected embedding run and the 8B reranker output.
+
+\section{Results}
+
+Tables~\ref{tab:baselines}--\ref{tab:fusion} report the evaluation results. Figure~\ref{fig:comparison} compares nDCG@10 across pipeline stages and includes the strongest archived run. Appendix~\ref{sec:archive} lists all 15 archived runs reevaluated on the same judgments.
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{Archived retrieval runs evaluated against the official judgments.}
+  \label{tab:baselines}
+  \begin{tabularx}{\linewidth}{@{}Xrrrrr@{}}
+    \toprule
+    Run & Depth & nDCG@10 & P@20 & R@100 & R@1,000 \\
+    \midrule
+    BM25 &  1,000 & 0.2950 & 0.2281 & 0.1698 & 0.4049 \\
+    BM25 + MiniLM cross-encoder &    100 & 0.4462 & 0.3343 & 0.2510 & 0.2510 \\
+    Fine-tuned T5 + fixed HyDE &    100 & 0.4178 & 0.3112 & 0.2402 & 0.2402 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{Step 1 dense ranking results for up to 1,000 candidates per query.}
+  \label{tab:dense}
+  \begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+    \toprule
+    Run & nDCG@10 & P@20 & R@100 & R@1,000 \\
+    \midrule
+    Qwen3-Embedding-4B, no HyDE & 0.4796 & 0.3528 & 0.2729 & 0.4049 \\
+    Qwen3-Embedding-4B, fixed HyDE & 0.4774 & 0.3573 & 0.2688 & 0.4049 \\
+    Qwen3-Embedding-4B, gap & 0.4701 & 0.3573 & 0.2646 & 0.4049 \\
+    Qwen3-Embedding-4B, anti-drift & 0.4798 & 0.3601 & 0.2692 & 0.4049 \\
+    Mixedbread, fixed HyDE & 0.4816 & 0.3770 & 0.2709 & 0.4049 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[!htbp]
+  \centering
+  \small
+  \caption{Candidate fusion, top-200 reranking, and final fusion results.}
+  \label{tab:fusion}
+  \begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+    \toprule
+    Run & nDCG@10 & P@20 & R@100 & R@1,000 \\
+    \midrule
+    Step 2. Candidate RRF pool & 0.4973 & 0.3815 & 0.2859 & 0.4049 \\
+    Step 3. Qwen3-Reranker-8B & 0.5432 & 0.4112 & 0.3003 & 0.3595 \\
+    Step 4. Final ensemble RRF & 0.5456 & 0.4129 & 0.3005 & 0.4049 \\
+    Step 4. Final Qwen-only RRF & 0.5614 & 0.4163 & 0.2963 & 0.4049 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\clearpage
+\begin{figure}[!ht]
+  \centering
+  \figureplaceholder[29mm]{figures/hyde-weights.pdf}{%
+    \textbf{Adaptive HyDE weight distributions}\\[4pt]
+    Plot the gap and anti-drift distributions on identical axes.}
+  \caption{HyDE weights across 301 queries for the two adaptive variants, grouped into four bins.}
+  \label{fig:hyde}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \figureplaceholder[29mm]{figures/stage-comparison.pdf}{%
+    \textbf{Ranking quality across pipeline stages}\\[4pt]
+    Plot nDCG@10 for BM25, selected dense, candidate fusion,\\
+    the 8B reranker, and both final systems.}
+  \caption{Comparison of early ranking quality from baseline retrieval through final fusion.}
+  \label{fig:comparison}
+\end{figure}
+
+\section{Discussion and conclusion}
+
+Among the four Qwen3 embedding variants, \textbf{anti-drift} scored highest at 0.4798 nDCG@10. BM25 scored 0.2950, and Qwen3 without HyDE scored 0.4796. Mixedbread scored 0.4816 as a separate input to fusion. The adaptive variants assigned average HyDE weights of 0.6945 for gap and 0.7055 for anti-drift across all 301 queries (Figure~\ref{fig:hyde}).
+
+Candidate fusion scored 0.4973 nDCG@10. The 8B pilot projected 10.2 minutes for the step. The selected \textbf{Qwen3-Reranker-8B} scored 0.5432 nDCG@10. Step 3 took 9.6 minutes using H200 and RTX PRO 6000. Candidate-pool recall at 1,000 was 0.4049. The selected reranker returned 200 passages and covered 0.3595 of judged relevant passages. \textbf{Final Qwen-only RRF} scored 0.5614 nDCG@10, compared with 0.5456 for the final ensemble RRF. The corresponding R@100 scores were 0.2963 and 0.3005. Its absolute nDCG@10 change was +0.2663 over BM25 and +0.0943 relative to the strongest archived run (0.4670).
+
+
+\clearpage
+\appendix
+\section{Archived retrieval experiments}
+\label{sec:archive}
+
+The original project archive contains 15 evaluated rankings. They were
+reevaluated on Slurm against the same TREC conditions judgments as the new
+runs. The run metadata records a 0.5 dense weight for the hybrid T5 variants
+and a 1.0 weight for pure dense T5. The archived fixed and adaptive HyDE
+variants use the fine-tuned T5 model. The archived fusion runs use RRF with
+$k=60$. Except for BM25, the archived files retain 100 passages per query.
+The archived MiniLM configuration scores 1,000 candidates before retaining
+100. The archived Mixedbread run scores 100 candidates.
+
+\begin{table}[!ht]
+  \centering
+  \small
+  \caption{Reevaluated rankings from the original archive. Bold identifies the highest archived nDCG@10.}
+  \label{tab:archive}
+  \begin{tabularx}{\linewidth}{@{}Xrrrrr@{}}
+    \toprule
+    Run & Depth & nDCG@10 & P@20 & R@100 & R@1,000 \\
+    \midrule
+    BM25 & 1,000 & 0.2950 & 0.2281 & 0.1698 & 0.4049 \\ % bm25_1000.run
+    BM25 + MiniLM cross-encoder & 100 & 0.4462 & 0.3343 & 0.2510 & 0.2510 \\ % bm25_ce_1000.run
+    Mixedbread over the top 100 BM25 passages & 100 & 0.4471 & 0.3303 & 0.1698 & 0.1698 \\ % mxbai_fixed.run
+    Base T5, hybrid BM25 and dense & 100 & 0.3623 & 0.2680 & 0.2165 & 0.2165 \\ % t5_base_hybrid_fixed.run
+    Base T5, pure dense & 100 & 0.3020 & 0.2258 & 0.2010 & 0.2010 \\ % t5_base_pure_fixed.run
+    Fine-tuned T5, hybrid BM25 and dense & 100 & 0.3585 & 0.2770 & 0.2193 & 0.2193 \\ % t5_ft_hybrid_fixed.run
+    Fine-tuned T5, pure dense & 100 & 0.3157 & 0.2416 & 0.2063 & 0.2063 \\ % t5_ft_pure_fixed.run
+    Fine-tuned T5, fixed HyDE (0.7) & 100 & 0.4178 & 0.3112 & 0.2402 & 0.2402 \\ % t5_ft_hyde_0.7.run
+    Fine-tuned T5, HyDE only (1.0) & 100 & 0.4106 & 0.3067 & 0.2373 & 0.2373 \\ % t5_ft_hyde_1.0.run
+    Fine-tuned T5, legacy adaptive HyDE & 100 & 0.3705 & 0.2865 & 0.2284 & 0.2284 \\ % t5_ft_hyde_adaptive.run
+    RRF of BM25 and MiniLM & 100 & 0.4160 & 0.3230 & 0.2554 & 0.2554 \\ % rrf_bm25_1000_ce_1000.run
+    RRF of BM25 and Mixedbread & 100 & 0.4107 & 0.3084 & 0.1698 & 0.1698 \\ % rrf_bm25_1000_mxbai_100.run
+    RRF of BM25 and hybrid fine-tuned T5 & 100 & 0.3246 & 0.2539 & 0.2118 & 0.2118 \\ % rrf_bm25_1000_tf_ft_100.run
+    RRF of MiniLM and Mixedbread & 100 & 0.4412 & 0.3287 & 0.2580 & 0.2580 \\ % rrf_ce_mxbai.run
+    RRF of MiniLM, Mixedbread, and T5 with HyDE & 100 & \textbf{0.4670} & 0.3590 & 0.2784 & 0.2784 \\ % rrf_ce_mxbai_t5hyde.run
+
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{thebibliography}{9}
+\small
+
+\bibitem{nist2024}
+National Institute of Standards and Technology.
+\newblock TREC 2024 RAG Search Track.
+\newblock \url{https://trec.nist.gov/data/rag2024.html}.
+
+\bibitem{pradeep2025}
+Ronak Pradeep et al.
+\newblock Ragnarök: A Reusable RAG Framework and Baselines for TREC 2024 Retrieval-Augmented Generation Track.
+\newblock \emph{ECIR}, 2025.
+\newblock \url{https://github.com/castorini/ragnarok/blob/main/docs/rag24.md}.
+
+\bibitem{robertson2009}
+Stephen Robertson and Hugo Zaragoza.
+\newblock The Probabilistic Relevance Framework: BM25 and Beyond.
+\newblock \emph{Foundations and Trends in Information Retrieval}, 2009.
+\newblock \href{https://doi.org/10.1561/1500000019}{doi:10.1561/1500000019}.
+
+\bibitem{gao2023}
+Luyu Gao, Xueguang Ma, Jimmy Lin, and Jamie Callan.
+\newblock Precise Zero-Shot Dense Retrieval without Relevance Labels.
+\newblock \emph{ACL}, 2023.
+\newblock \url{https://aclanthology.org/2023.acl-long.99/}.
+
+\bibitem{zhang2025}
+Yanzhao Zhang et al.
+\newblock Qwen3 Embedding: Advancing Text Embedding and Reranking Through Foundation Models.
+\newblock arXiv:2506.05176, 2025.
+\newblock \url{https://arxiv.org/abs/2506.05176}.
+
+\bibitem{mixedbread2024}
+Mixedbread.
+\newblock \path{mxbai-embed-large-v1} model card.
+\newblock \url{https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1}.
+
+\bibitem{cormack2009}
+Gordon V. Cormack, Charles L. A. Clarke, and Stefan Büttcher.
+\newblock Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods.
+\newblock \emph{SIGIR}, 2009.
+\newblock \href{https://doi.org/10.1145/1571941.1572114}{doi:10.1145/1571941.1572114}.
+
+\bibitem{qwenreranker}
+Qwen Team.
+\newblock Qwen3-Reranker-8B model card and scoring example.
+\newblock \url{https://huggingface.co/Qwen/Qwen3-Reranker-8B}.
+
+\end{thebibliography}
+
+\end{document}
