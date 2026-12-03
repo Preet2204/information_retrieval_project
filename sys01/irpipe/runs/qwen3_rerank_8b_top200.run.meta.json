@@ -1,0 +1,128 @@
+{
+  "type": "run",
+  "id": "be67dfc6",
+  "time": "2026-12-03T18:14:37+00:00",
+  "cmd": "rerank",
+  "argv": "adaptive_step3.py",
+  "config_file": "/home/s202303017/preets-ir/sys01/irpipe/configs_tmp/qwen3_rerank_8b_top200.yaml",
+  "out": "/home/s202303017/preets-ir/sys01/irpipe/runs/qwen3_rerank_8b_top200.run",
+  "sha1": "9d437d8c1098",
+  "inputs": [
+    "/home/s202303017/preets-ir/sys01/irpipe/runs/rrf_stage12_pool.run"
+  ],
+  "parent_ids": [
+    "6711315f"
+  ],
+  "topics": "../../corpus/topics.rag24.test.txt",
+  "n_queries": 301,
+  "config": {
+    "topics": "../../corpus/topics.rag24.test.txt",
+    "qrels": "../../corpus/2024-retrieval-conditions-qrels.txt",
+    "eval_doc_level": "auto",
+    "output_depth": 1000,
+    "corpus": {
+      "backend": "rest",
+      "base_url": "https://api.castorini.uwaterloo.ca",
+      "index": "msmarco-v2.1-doc-segmented",
+      "cache": "cache/texts.jsonl",
+      "workers": 4
+    },
+    "bm25": {
+      "k1": 0.9,
+      "b": 0.4
+    },
+    "bm25_stage": {
+      "k": 1000
+    },
+    "rerank": {
+      "model": "Qwen/Qwen3-Reranker-8B",
+      "depth": 200,
+      "batch_size": 16,
+      "max_length": 512,
+      "docs_file": "bm25_1000_docs.json",
+      "dtype": "bf16",
+      "impl": "auto"
+    },
+    "rrf": {
+      "k": 60,
+      "depth": 1000
+    },
+    "dense_stage": {
+      "model_name": "Qwen/Qwen3-Embedding-4B",
+      "depth": 1000,
+      "alpha": 1.0,
+      "docs_file": "bm25_1000_docs.json",
+      "hyde_file": "hyde_answers.json",
+      "hyde_alpha": 0.7,
+      "hyde_adaptive": false,
+      "alpha_0": 0.7,
+      "delta": 0.2,
+      "gamma": 0.75,
+      "batch_size": 32,
+      "max_seq_length": 1024,
+      "dtype": "bf16",
+      "emb_cache_dir": "cache/emb"
+    },
+    "mxbai_stage": {
+      "model_name": "mixedbread-ai/mxbai-embed-large-v1",
+      "depth": 1000,
+      "docs_file": "bm25_1000_docs.json",
+      "hyde_file": "hyde_answers.json",
+      "hyde_alpha": 0.7,
+      "hyde_adaptive": false,
+      "batch_size": 64,
+      "max_seq_length": 512,
+      "dtype": "fp16",
+      "emb_cache_dir": "cache/emb"
+    },
+    "rerank_execution": {
+      "budget_seconds": 900,
+      "estimated_8b_seconds": 612.567803190956,
+      "pilot_queries_per_second": [
+        0.35294117647058826,
+        0.24489795918367346
+      ],
+      "gpus": [
+        "H200",
+        "RTX PRO 6000"
+      ],
+      "rtx_job_id": "2979"
+    }
+  },
+  "n_lines": 60200,
+  "params": {
+    "rerank": {
+      "model": "Qwen/Qwen3-Reranker-8B",
+      "depth": 200,
+      "batch_size": 16,
+      "max_length": 512,
+      "docs_file": "bm25_1000_docs.json",
+      "dtype": "bf16",
+      "impl": "auto"
+    },
+    "output_depth": 1000,
+    "corpus": {
+      "backend": "rest",
+      "index": "msmarco-v2.1-doc-segmented"
+    }
+  },
+  "seconds": 575.2,
+  "env": {
+    "python": "3.9.18",
+    "git": null,
+    "sentence-transformers": "5.1.2",
+    "torch": "2.8.0",
+    "cuda_available": true
+  },
+  "eval": {
+    "time": "2026-12-03T18:14:39+00:00",
+    "qrels": "../../corpus/2024-retrieval-conditions-qrels.txt",
+    "eval_doc_level": "auto",
+    "metrics": {
+      "nDCG@10": 0.5431945973586123,
+      "R@100": 0.3003366245251783,
+      "P(rel=2)@20": 0.4112359550561797,
+      "R@1000": 0.35950332079872205
+    }
+  }
+}

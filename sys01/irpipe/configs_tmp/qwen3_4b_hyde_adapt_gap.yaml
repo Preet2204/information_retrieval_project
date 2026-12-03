@@ -1,0 +1,52 @@
+bm25:
+  b: 0.4
+  k1: 0.9
+bm25_stage:
+  k: 1000
+corpus:
+  backend: rest
+  base_url: https://api.castorini.uwaterloo.ca
+  cache: cache/texts.jsonl
+  index: msmarco-v2.1-doc-segmented
+  workers: 4
+dense_stage:
+  alpha: 1.0
+  alpha_0: 0.7
+  batch_size: 32
+  delta: 0.2
+  depth: 1000
+  docs_file: bm25_1000_docs.json
+  dtype: bf16
+  emb_cache_dir: cache/emb
+  gamma: 0.75
+  hyde_adaptive: gap
+  hyde_alpha: 0.7
+  hyde_file: hyde_answers.json
+  max_seq_length: 1024
+  model_name: Qwen/Qwen3-Embedding-4B
+eval_doc_level: auto
+mxbai_stage:
+  batch_size: 64
+  depth: 1000
+  docs_file: bm25_1000_docs.json
+  dtype: fp16
+  emb_cache_dir: cache/emb
+  hyde_adaptive: false
+  hyde_alpha: 0.7
+  hyde_file: hyde_answers.json
+  max_seq_length: 512
+  model_name: mixedbread-ai/mxbai-embed-large-v1
+output_depth: 1000
+qrels: ../../corpus/2024-retrieval-conditions-qrels.txt
+rerank:
+  batch_size: 32
+  depth: 200
+  docs_file: bm25_1000_docs.json
+  dtype: bf16
+  impl: auto
+  max_length: 512
+  model: Qwen/Qwen3-Reranker-4B
+rrf:
+  depth: 1000
+  k: 60
+topics: ../../corpus/topics.rag24.test.txt
