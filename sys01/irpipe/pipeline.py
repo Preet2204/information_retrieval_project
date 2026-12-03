@@ -52,24 +52,25 @@ def main():
         run = stages.rrf([read_run(f) for f in a.inp], **cfg.get("rrf", {}))
     else:
         topics = read_topics(cfg["topics"])
-        backend = load_backend(cfg)
         if a.cmd == "bm25":
-            run = stages.bm25(topics, backend, **cfg.get("bm25_stage", {}))
+            run = stages.bm25(topics, load_backend(cfg), **cfg.get("bm25_stage", {}))
         elif a.cmd == "dense":
             kw = dict(cfg.get("dense_stage", {}))
             if a.depth:
                 kw["depth"] = a.depth
-            # Notice it uses read_run(a.inp[0]) to pull in your BM25 file as the starting point
+            backend = None if kw.get("docs_file", "bm25_1000_docs.json") else load_backend(cfg)
             run = stages.rerank_dense(topics, read_run(a.inp[0]), backend, **kw)
         elif a.cmd == "mxbai":
             kw = dict(cfg.get("mxbai_stage", {}))
             if a.depth:
                 kw["depth"] = a.depth
+            backend = None if kw.get("docs_file", "bm25_1000_docs.json") else load_backend(cfg)
             run = stages.rerank_mxbai(topics, read_run(a.inp[0]), backend, **kw)
         else:
             kw = dict(cfg.get("rerank", {}))
             if a.depth:
                 kw["depth"] = a.depth
+            backend = None if kw.get("docs_file") else load_backend(cfg)
             run = stages.rerank_ce(topics, read_run(a.inp[0]), backend, **kw)
 
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)

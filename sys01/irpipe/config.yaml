@@ -40,3 +40,49 @@ mxbai_stage:
   model_name: "mixedbread-ai/mxbai-embed-large-v1"
   depth: 100
   docs_file: "bm25_1000_docs.json"
+
+
+# Merge these keys into your existing config.yaml (keep topics/qrels/backend/etc. as they are).
+# Top-level: keep deep runs, otherwise the RRF pool and the top-200 rerank get cut to 100.
+output_depth: 1000
+
+dense_stage:                       # pipeline.py dense  (Qwen3-Embedding-4B by default)
+  model_name: Qwen/Qwen3-Embedding-4B
+  depth: 1000
+  alpha: 1.0                       # 1.0 = pure dense ordering (no BM25 blend)
+  docs_file: bm25_1000_docs.json
+  hyde_file: hyde_answers.json
+  hyde_alpha: 0.7                  # fixed alpha (ignored when hyde_adaptive is set)
+  hyde_adaptive: false             # false | "gap" | "anti_drift"
+  alpha_0: 0.7
+  delta: 0.2
+  gamma: 0.75
+  batch_size: 32
+  max_seq_length: 1024
+  dtype: bf16
+  emb_cache_dir: cache/emb         # doc embeddings reused across the 4 Qwen runs
+
+mxbai_stage:                       # pipeline.py mxbai
+  model_name: mixedbread-ai/mxbai-embed-large-v1
+  depth: 1000
+  docs_file: bm25_1000_docs.json
+  hyde_file: hyde_answers.json
+  hyde_alpha: 0.7
+  hyde_adaptive: false
+  batch_size: 64
+  max_seq_length: 512
+  dtype: fp16
+  emb_cache_dir: cache/emb
+
+rerank:                            # pipeline.py rerank
+  model: Qwen/Qwen3-Reranker-4B
+  depth: 200
+  batch_size: 32
+  max_length: 512
+  docs_file: bm25_1000_docs.json
+  dtype: bf16
+  impl: auto                       # auto | qwen3_hf | crossencoder
+
+rrf:
+  k: 60
+  depth: 1000
